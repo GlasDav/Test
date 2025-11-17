@@ -1,0 +1,429 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  firstName String
+  lastName  String
+  role      UserRole @default(USER)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  companyUser CompanyUser[]
+  invoices    Invoice[]
+  bills       Bill[]
+
+  @@map("users")
+}
+
+model Company {
+  id          String      @id @default(uuid())
+  name        String
+  legalName   String?
+  taxId       String?
+  phone       String?
+  email       String?
+  website     String?
+  address     Address?
+  currency    Currency   @default(USD)
+  fiscalYearStart Int    @default(1) // Month number (1-12)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  // Relations
+  companyUsers CompanyUser[]
+  accounts     Account[]
+  customers    Customer[]
+  vendors      Vendor[]
+  invoices     Invoice[]
+  bills        Bill[]
+  transactions Transaction[]
+  journalEntries JournalEntry[]
+
+  @@map("companies")
+}
+
+model CompanyUser {
+  id        String   @id @default(uuid())
+  userId    String
+  companyId String
+  role      CompanyRole @default(MEMBER)
+  createdAt DateTime @default(now())
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@map("company_users")
+}
+
+model Account {
+  id          String      @id @default(uuid())
+  companyId   String
+  code        String      // Account code (e.g., "1000", "4000")
+  name        String      // Account name (e.g., "Cash", "Accounts Receivable")
+  description String?
+  type        AccountType
+  subtype     AccountSubtype?
+  isActive    Boolean     @default(true)
+  balance     Decimal     @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  // Relations
+  company         Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent          Account?       @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children        Account[]      @relation("AccountHierarchy")
+  lineItems       InvoiceLineItem[]
+  billLineItems   BillLineItem[]
+  transactionLines TransactionLine[]
+
+  @@unique([companyId, code])
+  @@map("accounts")
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  companyId String
+  name      String
+  email     String?
+  phone     String?
+  taxId     String?
+  address   Address?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices  Invoice[]
+  transactions Transaction[]
+
+  @@map("customers")
+}
+
+model Vendor {
+  id        String   @id @default(uuid())
+  companyId String
+  name      String
+  email     String?
+  phone     String?
+  taxId     String?
+  address   Address?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bills   Bill[]
+  transactions Transaction[]
+
+  @@map("vendors")
+}
+
+model Invoice {
+  id           String       @id @default(uuid())
+  companyId    String
+  customerId   String
+  invoiceNumber String      @unique
+  issueDate    DateTime
+  dueDate      DateTime
+  status       InvoiceStatus @default(DRAFT)
+  currency     Currency     @default(USD)
+  subtotal     Decimal      @default(0)
+  taxAmount    Decimal      @default(0)
+  totalAmount  Decimal      @default(0)
+  paidAmount   Decimal      @default(0)
+  notes        String?
+  terms        String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  // Relations
+  company    Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer   Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdBy  User               @relation(fields: [createdById], references: [id])
+  createdById String
+  lineItems  InvoiceLineItem[]
+  payments  InvoicePayment[]
+
+  @@map("invoices")
+}
+
+model InvoiceLineItem {
+  id          String    @id @default(uuid())
+  invoiceId   String
+  accountId   String
+  description String
+  quantity    Decimal
+  unitPrice   Decimal
+  taxRate     Decimal   @default(0)
+  amount      Decimal
+  createdAt   DateTime  @default(now())
+
+  // Relations
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id])
+
+  @@map("invoice_line_items")
+}
+
+model InvoicePayment {
+  id          String            @id @default(uuid())
+  invoiceId   String
+  amount      Decimal
+  paymentDate DateTime
+  method      PaymentMethod
+  reference   String?
+  notes       String?
+  createdAt   DateTime          @default(now())
+
+  // Relations
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@map("invoice_payments")
+}
+
+model Bill {
+  id         String     @id @default(uuid())
+  companyId  String
+  vendorId   String
+  billNumber String     @unique
+  issueDate  DateTime
+  dueDate    DateTime
+  status     BillStatus @default(DRAFT)
+  currency   Currency   @default(USD)
+  subtotal   Decimal    @default(0)
+  taxAmount  Decimal    @default(0)
+  totalAmount Decimal   @default(0)
+  paidAmount Decimal    @default(0)
+  notes      String?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  // Relations
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor    Vendor           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  createdBy User             @relation(fields: [createdById], references: [id])
+  createdById String
+  lineItems BillLineItem[]
+  payments  BillPayment[]
+
+  @@map("bills")
+}
+
+model BillLineItem {
+  id          String   @id @default(uuid())
+  billId      String
+  accountId   String
+  description String
+  quantity    Decimal
+  unitPrice   Decimal
+  taxRate     Decimal  @default(0)
+  amount      Decimal
+  createdAt   DateTime @default(now())
+
+  // Relations
+  bill   Bill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id])
+
+  @@map("bill_line_items")
+}
+
+model BillPayment {
+  id          String        @id @default(uuid())
+  billId      String
+  amount      Decimal
+  paymentDate DateTime
+  method      PaymentMethod
+  reference   String?
+  notes       String?
+  createdAt   DateTime      @default(now())
+
+  // Relations
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@map("bill_payments")
+}
+
+model Transaction {
+  id          String           @id @default(uuid())
+  companyId   String
+  description String
+  date        DateTime
+  amount      Decimal
+  currency    Currency         @default(USD)
+  type        TransactionType
+  reference   String?
+  createdAt   DateTime         @default(now())
+
+  // Relations
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines   TransactionLine[]
+  customer Customer?
+  vendor  Vendor?
+
+  @@map("transactions")
+}
+
+model TransactionLine {
+  id            String        @id @default(uuid())
+  transactionId String
+  accountId     String
+  description   String?
+  debit         Decimal       @default(0)
+  credit        Decimal       @default(0)
+  createdAt     DateTime      @default(now())
+
+  // Relations
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  account     Account     @relation(fields: [accountId], references: [id])
+
+  @@map("transaction_lines")
+}
+
+model JournalEntry {
+  id          String   @id @default(uuid())
+  companyId   String
+  entryNumber String   @unique
+  date        DateTime
+  description String?
+  createdAt   DateTime @default(now())
+
+  // Relations
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines   JournalEntryLine[]
+
+  @@map("journal_entries")
+}
+
+model JournalEntryLine {
+  id             String   @id @default(uuid())
+  journalEntryId String
+  accountId      String
+  description    String?
+  debit          Decimal  @default(0)
+  credit         Decimal  @default(0)
+  createdAt      DateTime @default(now())
+
+  // Relations
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+
+  @@map("journal_entry_lines")
+}
+
+// Enums
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum CompanyRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum AccountSubtype {
+  // Asset subtypes
+  CURRENT_ASSET
+  FIXED_ASSET
+  INVENTORY
+  ACCOUNTS_RECEIVABLE
+  CASH
+  BANK
+  // Liability subtypes
+  CURRENT_LIABILITY
+  LONG_TERM_LIABILITY
+  ACCOUNTS_PAYABLE
+  // Equity subtypes
+  COMMON_STOCK
+  RETAINED_EARNINGS
+  // Revenue subtypes
+  SALES_REVENUE
+  SERVICE_REVENUE
+  OTHER_REVENUE
+  // Expense subtypes
+  COST_OF_GOODS_SOLD
+  OPERATING_EXPENSE
+  DEPRECIATION_EXPENSE
+  INTEREST_EXPENSE
+  TAX_EXPENSE
+}
+
+enum Currency {
+  USD
+  EUR
+  GBP
+  CAD
+  AUD
+  JPY
+  CNY
+  INR
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  PARTIALLY_PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum BillStatus {
+  DRAFT
+  SCHEDULED
+  PAID
+  PARTIALLY_PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CREDIT_CARD
+  DEBIT_CARD
+  CHECK
+  ONLINE_PAYMENT
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  ADJUSTMENT
+}
+
+// Embedded type for addresses
+type Address {
+  street  String?
+  city    String?
+  state   String?
+  zipCode String?
+  country String?
+}
